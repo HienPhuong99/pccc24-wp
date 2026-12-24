@@ -526,6 +526,18 @@ add_action('admin_notices', function () {
     $serv_count = (int) (wp_count_posts('pccc_service')->publish ?? 0);
     $quote_obj  = wp_count_posts('pccc_quote');
     $quote_cnt  = (int) (($quote_obj->private ?? 0) + ($quote_obj->publish ?? 0));
+    $new_quote_ids = get_posts([
+        'post_type'      => 'pccc_quote',
+        'post_status'    => ['private', 'publish'],
+        'posts_per_page' => -1,
+        'fields'         => 'ids',
+        'meta_query'     => [
+            'relation' => 'OR',
+            ['key' => '_pccc_status', 'value' => 'new'],
+            ['key' => '_pccc_status', 'compare' => 'NOT EXISTS'],
+        ],
+    ]);
+    $new_quote_cnt = is_array($new_quote_ids) ? count($new_quote_ids) : 0;
     ?>
     <div class="v18-bento-wrap">
         <div class="v18-hero-card" data-v18-motion>
@@ -594,7 +606,7 @@ add_action('admin_notices', function () {
                 <span class="v18-stat-icon">📞</span>
             </div>
             <div class="v18-stat-value"><?= $quote_cnt ?></div>
-            <div class="v18-stat-trend">↗ Khách để lại SĐT gọi lại</div>
+            <div class="v18-stat-trend"><?= $new_quote_cnt > 0 ? '↗ ' . $new_quote_cnt . ' yêu cầu mới chưa gọi' : '↗ Khách để lại SĐT gọi lại' ?></div>
         </a>
 
         <a class="v18-stat-card" href="<?= esc_url(admin_url('edit.php')) ?>">
@@ -624,8 +636,17 @@ add_action('admin_notices', function () {
  */
 function pccc24_upload_webp(string $url, int $max_w): string
 {
-    $path = ABSPATH . ltrim(rawurldecode((string) wp_parse_url($url, PHP_URL_PATH)), '/');
-    $dst  = preg_replace('/\.[^.\/]+$/', "-w$max_w.webp", $path);
+    $upload_dir = wp_upload_dir();
+    $path = function_exists('pccc24_safe_upload_path')
+        ? pccc24_safe_upload_path($url, (string) ($upload_dir['baseurl'] ?? ''), (string) ($upload_dir['basedir'] ?? ''))
+        : null;
+    if ($path === null) {
+        return $url;
+    }
+    $dst = preg_replace('/\.[^.\/]+$/', "-w$max_w.webp", $path);
+    if (!$dst) {
+        return $url;
+    }
     if (!is_file($dst) && is_file($path)) {
         $ed = wp_get_image_editor($path);
         // resize() báo lỗi khi ảnh đã nhỏ hơn max_w: khi đó chỉ đổi sang WebP.

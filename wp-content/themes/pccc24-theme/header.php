@@ -11,8 +11,10 @@ $og_url       = home_url(add_query_arg([], $GLOBALS['wp']->request ?? ''));
 $og_image     = pccc24_get_setting('logo_seo', false);
 $og_type      = 'website';
 $canonical    = $og_url;
-$meta_robots  = 'index, follow';
-$json_ld_post = null;
+$meta_robots     = 'index, follow';
+$json_ld_post    = null;
+$json_ld_extra   = [];
+$json_ld_flags   = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP;
 
 if (is_front_page() || is_home()) {
     $canonical = home_url('/');
@@ -103,9 +105,9 @@ $cur_view = get_query_var('pccc_view');
     {
         "@context": "https://schema.org",
         "@type": "Article",
-        "headline": <?= wp_json_encode($headline, JSON_UNESCAPED_UNICODE) ?>,
-        "description": <?= wp_json_encode($desc_ld, JSON_UNESCAPED_UNICODE) ?>,
-        "image": <?= wp_json_encode($img_ld, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?>,
+        "headline": <?= wp_json_encode($headline, $json_ld_flags) ?>,
+        "description": <?= wp_json_encode($desc_ld, $json_ld_flags) ?>,
+        "image": <?= wp_json_encode($img_ld, $json_ld_flags) ?>,
         "datePublished": "<?= esc_js(get_the_date('c', $json_ld_post)) ?>",
         "dateModified": "<?= esc_js(get_the_modified_date('c', $json_ld_post)) ?>",
         "mainEntityOfPage": {
@@ -128,6 +130,72 @@ $cur_view = get_query_var('pccc_view');
     }
     </script>
     <?php endif; ?>
+
+    <?php
+    if (function_exists('pccc24_build_local_business_json_ld') && (is_front_page() || is_home() || $cur_view === 'contacts')) {
+        $json_ld_extra[] = pccc24_build_local_business_json_ld([
+            'name'      => pccc24_get_setting('company', false),
+            'url'       => home_url('/'),
+            'logo'      => pccc24_get_setting('logo', false),
+            'telephone' => pccc24_get_setting('phone_sale', false),
+            'email'     => pccc24_get_setting('email', false),
+            'address'   => pccc24_get_setting('address', false),
+            'same_as'   => [
+                pccc24_get_setting('facebook', false),
+                pccc24_get_setting('youtube', false),
+                pccc24_zalo_url(),
+            ],
+        ]);
+    }
+    if (function_exists('pccc24_build_product_json_ld') && is_singular('pccc_product')) {
+        $prod = get_queried_object();
+        if ($prod) {
+            $json_ld_extra[] = pccc24_build_product_json_ld([
+                'name'        => $prod->post_title,
+                'url'         => get_permalink($prod),
+                'image'       => has_post_thumbnail($prod) ? pccc24_post_image_url($prod, 'detail') : '',
+                'description' => $meta_desc,
+                'price'       => (int) get_post_meta($prod->ID, '_pccc_price', true),
+                'brand'       => 'PCCC24',
+            ]);
+        }
+    }
+    if (function_exists('pccc24_build_breadcrumb_json_ld')) {
+        $bc = [];
+        if (is_singular('pccc_product')) {
+            $prod = get_queried_object();
+            $bc   = [[home_url('/'), 'Trang chủ'], [home_url('/san-pham'), 'Sản phẩm']];
+            $tlist = $prod ? get_the_terms($prod->ID, 'pccc_product_cat') : [];
+            if ($tlist && !is_wp_error($tlist)) {
+                $cat = $tlist[0];
+                if ($cat->parent && ($par = get_term($cat->parent, 'pccc_product_cat')) && !is_wp_error($par)) {
+                    $bc[] = [get_term_link($par), $par->name];
+                }
+                $bc[] = [get_term_link($cat), $cat->name];
+            }
+            if ($prod) {
+                $bc[] = [get_permalink($prod), $prod->post_title];
+            }
+        } elseif (is_tax('pccc_product_cat')) {
+            $term = get_queried_object();
+            $bc   = [[home_url('/'), 'Trang chủ'], [home_url('/san-pham'), 'Sản phẩm'], [get_term_link($term), $term->name]];
+        } elseif (is_tax('pccc_service_type')) {
+            $term = get_queried_object();
+            $bc   = [[home_url('/'), 'Trang chủ'], [home_url('/dich-vu'), 'Dịch vụ'], [get_term_link($term), $term->name]];
+        } elseif ($cur_view === 'products') {
+            $bc = [[home_url('/'), 'Trang chủ'], [home_url('/san-pham'), 'Sản phẩm']];
+        } elseif ($cur_view === 'services') {
+            $bc = [[home_url('/'), 'Trang chủ'], [home_url('/dich-vu'), 'Dịch vụ']];
+        } elseif ($cur_view === 'contacts') {
+            $bc = [[home_url('/'), 'Trang chủ'], [home_url('/contacts'), 'Liên hệ']];
+        }
+        if (count($bc) >= 2) {
+            $json_ld_extra[] = pccc24_build_breadcrumb_json_ld($bc);
+        }
+    }
+    foreach ($json_ld_extra as $ld_item) : ?>
+    <script type="application/ld+json"><?= wp_json_encode($ld_item, $json_ld_flags) ?></script>
+    <?php endforeach; ?>
 
     <meta name="robots" content="<?= esc_attr($meta_robots) ?>">
     <meta content="1 days" name="revisit-after">

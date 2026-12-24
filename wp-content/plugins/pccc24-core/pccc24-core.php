@@ -7,6 +7,8 @@
 
 defined('ABSPATH') || exit;
 
+require_once __DIR__ . '/includes/helpers.php';
+
 const PCCC24_SETTING_KEYS = [
     'phone' => 'Điện thoại', 'company' => 'Tên công ty', 'address' => 'Địa chỉ', 'email' => 'Email',
     'gpkd' => 'GPKD', 'logo' => 'Logo', 'phone_technique' => 'ĐT kỹ thuật', 'phone_sale' => 'ĐT bán hàng',
@@ -226,17 +228,18 @@ add_action('rest_api_init', function () {
     register_rest_route('pccc24/v1', '/quotes', [
         'methods' => 'POST', 'permission_callback' => '__return_true',
         'callback' => function (WP_REST_Request $req) {
-            if (!empty($req->get_param('website'))) {
-                return new WP_Error('spam_detected', 'Yêu cầu không hợp lệ.', ['status' => 400]);
+            $parsed = pccc24_sanitize_quote_payload([
+                'name'       => $req->get_param('name'),
+                'phone'      => $req->get_param('phone'),
+                'need'       => $req->get_param('need'),
+                'note'       => $req->get_param('note'),
+                'website'    => $req->get_param('website'),
+                'source_url' => $req->get_param('source_url'),
+            ]);
+            if (!$parsed['ok']) {
+                return new WP_Error($parsed['code'], $parsed['message'], ['status' => $parsed['status']]);
             }
-            $name  = mb_substr(sanitize_text_field((string) $req->get_param('name')), 0, 100);
-            $phone = preg_replace('/[^0-9+]/', '', (string) $req->get_param('phone'));
-            $need  = mb_substr(sanitize_text_field((string) ($req->get_param('need') ?: 'Bình chữa cháy')), 0, 100);
-            $note  = mb_substr(sanitize_textarea_field((string) $req->get_param('note')), 0, 1000);
-            $url   = esc_url_raw((string) $req->get_param('source_url'));
-            if ($name === '' || !preg_match('/^(0|\+84)\d{8,10}$/', $phone)) {
-                return new WP_Error('invalid_input', 'Vui lòng nhập họ tên và số điện thoại hợp lệ.', ['status' => 422]);
-            }
+            $d = $parsed['data'];
             $ip  = (string) ($_SERVER['REMOTE_ADDR'] ?? ''); // không tin header client gửi lên: giả được để né giới hạn
             $key = 'pccc24_qrl_' . md5($ip);
             $cnt = (int) get_transient($key);
@@ -247,12 +250,13 @@ add_action('rest_api_init', function () {
             $post_id = wp_insert_post([
                 'post_type'   => 'pccc_quote',
                 'post_status' => 'private',
-                'post_title'  => "$name — $phone ($need)",
+                'post_title'  => "{$d['name']} — {$d['phone']} ({$d['need']})",
                 'meta_input'  => [
-                    '_pccc_phone'      => $phone,
-                    '_pccc_need'       => $need,
-                    '_pccc_note'       => $note,
-                    '_pccc_source_url' => $url,
+                    '_pccc_status'     => 'new',
+                    '_pccc_phone'      => $d['phone'],
+                    '_pccc_need'       => $d['need'],
+                    '_pccc_note'       => $d['note'],
+                    '_pccc_source_url' => $d['source_url'],
                 ],
             ]);
             if (is_wp_error($post_id) || !$post_id) {
@@ -260,7 +264,8 @@ add_action('rest_api_init', function () {
             }
             $to = pccc24_setting('email');
             if ($to) {
-                @wp_mail($to, "[PCCC24] Yêu cầu gọi lại báo giá: $name ($phone)", "Khách: $name\nSĐT: $phone\nNhu cầu: $need\nGhi chú: $note\nTrang: $url");
+                $subject = pccc24_strip_header_breaks("[PCCC24] Yêu cầu gọi lại báo giá: {$d['name']} ({$d['phone']})");
+                @wp_mail($to, $subject, "Khách: {$d['name']}\nSĐT: {$d['phone']}\nNhu cầu: {$d['need']}\nGhi chú: {$d['note']}\nTrang: {$d['source_url']}");
             }
             return new WP_REST_Response(['ok' => true, 'id' => (int) $post_id, 'message' => 'Đã nhận yêu cầu! Kỹ thuật viên sẽ gọi lại báo giá sớm nhất.'], 201);
         },
@@ -282,7 +287,7 @@ const PCCC24_FIELDS = [
     'pccc_slider' => ['url' => 'Link', 'position' => 'Vị trí'],
     'pccc_policy' => ['url' => 'Link', 'position' => 'Vị trí (1 = dải cam kết, 2 = banner)'],
     'pccc_support' => ['content' => 'SĐT / Zalo / Email', 'support_type' => 'Loại (phone, zalo, email...)'],
-    'pccc_quote' => ['phone' => 'Số điện thoại', 'need' => 'Nhu cầu', 'note' => 'Ghi chú', 'source_url' => 'Trang gửi'],
+    'pccc_quote' => ['status' => 'Trạng thái xử lý', 'phone' => 'Số điện thoại', 'need' => 'Nhu cầu', 'note' => 'Ghi chú', 'source_url' => 'Trang gửi'],
 ];
 
 // Nội dung migrate là HTML cũ: trình soạn thảo cổ điển hiển thị metabox ngay, không bị gói thành "Classic block".
@@ -302,13 +307,22 @@ function pccc24_fields_box($post)
         $v = get_post_meta($post->ID, "_pccc_$k", true);
         if ($k === 'specs') {
             // Bài mới: meta rỗng '' -> (array) thành [''] -> phải lọc, không thì đọc $s['name'] trên chuỗi = Fatal error.
-            $v = implode("\n", array_map(fn($s) => ($s['name'] ?? '') . ' | ' . ($s['content'] ?? ''), array_filter((array) $v, 'is_array')));
+            $v = implode("\n", array_map(fn($s) => ($s['name'] ?? '') . ' | ' . ($s['content'] ?? ''), pccc24_normalize_specs($v)));
         } elseif ($k === 'policy_ids') {
             $v = implode(',', (array) $v);
         }
-        $input = $k === 'specs'
-            ? sprintf('<textarea name="pccc24[%s]" rows="8" class="large-text code">%s</textarea>', $k, esc_textarea($v))
-            : sprintf('<input name="pccc24[%s]" value="%s" class="large-text">', $k, esc_attr($v));
+        if ($post->post_type === 'pccc_quote' && $k === 'status') {
+            $cur = pccc24_normalize_quote_status($v);
+            $opts = '';
+            foreach (pccc24_quote_statuses() as $sk => $sl) {
+                $opts .= sprintf('<option value="%s"%s>%s</option>', esc_attr($sk), selected($cur, $sk, false), esc_html($sl));
+            }
+            $input = sprintf('<select name="pccc24[status]">%s</select>', $opts);
+        } else {
+            $input = $k === 'specs'
+                ? sprintf('<textarea name="pccc24[%s]" rows="8" class="large-text code">%s</textarea>', $k, esc_textarea($v))
+                : sprintf('<input name="pccc24[%s]" value="%s" class="large-text">', $k, esc_attr($v));
+        }
         printf('<tr><th>%s</th><td>%s</td></tr>', esc_html($label), $input);
     }
     echo '</table>';
@@ -324,8 +338,11 @@ add_action('save_post', function ($id, $post) {
     foreach (array_keys(PCCC24_FIELDS[$post->post_type]) as $k) {
         $v = (string) ($in[$k] ?? '');
         $v = match (true) {
-            in_array($k, ['price', 'popular', 'position'], true) => (int) $v,
-            str_ends_with($k, 'url') || in_array($k, ['youtube_video', 'video'], true) => esc_url_raw($v),
+            $k === 'price' => pccc24_sanitize_price($v),
+            $k === 'popular' => (int) $v ? 1 : 0,
+            $k === 'position' => (int) $v,
+            $post->post_type === 'pccc_quote' && $k === 'status' => pccc24_normalize_quote_status($v),
+            str_ends_with($k, 'url') || in_array($k, ['youtube_video', 'video'], true) => esc_url_raw($v, ['http', 'https']),
             $k === 'policy_ids' => array_values(array_filter(array_map('intval', explode(',', $v)))),
             $k === 'specs' => array_values(array_filter(array_map(function ($line) {
                 [$name, $content] = array_map('trim', explode('|', $line, 2)) + [1 => ''];
@@ -342,6 +359,137 @@ add_action('manage_pccc_product_posts_custom_column', function ($col, $id) {
     $v = (int) get_post_meta($id, "_pccc_$col", true);
     echo esc_html($col === 'price' ? ($v ? number_format($v, 0, ',', '.') . 'đ' : 'Liên hệ') : (string) $v);
 }, 10, 2);
+
+/* ---------- CRM Yêu cầu báo giá (pccc_quote): cột, lọc trạng thái, xuất CSV ---------- */
+
+add_filter('manage_pccc_quote_posts_columns', function ($cols) {
+    return [
+        'cb'           => $cols['cb'] ?? '<input type="checkbox" />',
+        'title'        => 'Yêu cầu',
+        'quote_status' => 'Trạng thái',
+        'quote_phone'  => 'Số điện thoại',
+        'quote_need'   => 'Nhu cầu',
+        'quote_note'   => 'Ghi chú',
+        'quote_source' => 'Trang gửi',
+        'date'         => $cols['date'] ?? 'Ngày gửi',
+    ];
+});
+
+add_action('manage_pccc_quote_posts_custom_column', function ($col, $id) {
+    $statuses = pccc24_quote_statuses();
+    if ($col === 'quote_status') {
+        $st = pccc24_normalize_quote_status(get_post_meta($id, '_pccc_status', true));
+        printf('<span class="pccc24-qstatus is-%s">%s</span>', esc_attr($st), esc_html($statuses[$st]));
+    } elseif ($col === 'quote_phone') {
+        $phone = preg_replace('/[^0-9+]/', '', (string) get_post_meta($id, '_pccc_phone', true));
+        echo $phone !== '' ? '<a href="tel:' . esc_attr($phone) . '">' . esc_html($phone) . '</a>' : '—';
+    } elseif ($col === 'quote_need') {
+        $need = (string) get_post_meta($id, '_pccc_need', true);
+        echo esc_html($need !== '' ? $need : '—');
+    } elseif ($col === 'quote_note') {
+        $note = trim((string) get_post_meta($id, '_pccc_note', true));
+        if ($note === '') {
+            echo '—';
+        } else {
+            $short = mb_strlen($note, 'UTF-8') > 80 ? mb_substr($note, 0, 80, 'UTF-8') . '…' : $note;
+            printf('<span title="%s">%s</span>', esc_attr($note), esc_html($short));
+        }
+    } elseif ($col === 'quote_source') {
+        $src = pccc24_safe_http_url((string) get_post_meta($id, '_pccc_source_url', true));
+        if ($src !== '') {
+            $host = (string) (parse_url($src, PHP_URL_HOST) ?: 'Xem trang');
+            printf('<a href="%s" target="_blank" rel="noopener noreferrer">%s</a>', esc_url($src), esc_html($host));
+        } else {
+            echo '—';
+        }
+    }
+}, 10, 2);
+
+add_action('restrict_manage_posts', function ($post_type) {
+    if ($post_type !== 'pccc_quote') {
+        return;
+    }
+    $raw_st = isset($_GET['pccc_quote_status']) ? sanitize_text_field(wp_unslash($_GET['pccc_quote_status'])) : '';
+    $cur_st = array_key_exists($raw_st, pccc24_quote_statuses()) ? $raw_st : '';
+    echo '<select name="pccc_quote_status"><option value="">Tất cả trạng thái</option>';
+    foreach (pccc24_quote_statuses() as $sk => $sl) {
+        printf('<option value="%s"%s>%s</option>', esc_attr($sk), selected($cur_st, $sk, false), esc_html($sl));
+    }
+    echo '</select> ';
+    $export_url = wp_nonce_url(
+        admin_url('admin-post.php?action=pccc24_export_quotes' . ($cur_st !== '' ? '&status=' . rawurlencode($cur_st) : '')),
+        'pccc24_export_quotes'
+    );
+    printf('<a class="button" href="%s">Xuất CSV</a>', esc_url($export_url));
+});
+
+add_action('pre_get_posts', function ($wq) {
+    if (!is_admin() || !$wq->is_main_query() || $wq->get('post_type') !== 'pccc_quote') {
+        return;
+    }
+    $raw_st = isset($_GET['pccc_quote_status']) ? sanitize_text_field(wp_unslash($_GET['pccc_quote_status'])) : '';
+    if (!array_key_exists($raw_st, pccc24_quote_statuses())) {
+        return;
+    }
+    if ($raw_st === 'new') {
+        $wq->set('meta_query', [
+            'relation' => 'OR',
+            ['key' => '_pccc_status', 'value' => 'new'],
+            ['key' => '_pccc_status', 'compare' => 'NOT EXISTS'],
+        ]);
+    } else {
+        $wq->set('meta_query', [
+            ['key' => '_pccc_status', 'value' => $raw_st],
+        ]);
+    }
+});
+
+add_action('admin_post_pccc24_export_quotes', function () {
+    if (!current_user_can('edit_posts')) {
+        wp_die('Bạn không có quyền xuất dữ liệu.', 'Từ chối truy cập', ['response' => 403]);
+    }
+    check_admin_referer('pccc24_export_quotes');
+    $raw_st = isset($_GET['status']) ? sanitize_text_field(wp_unslash($_GET['status'])) : '';
+    $filter = array_key_exists($raw_st, pccc24_quote_statuses()) ? $raw_st : '';
+    $args   = [
+        'post_type'      => 'pccc_quote',
+        'post_status'    => ['private', 'publish'],
+        'posts_per_page' => -1,
+        'orderby'        => 'date',
+        'order'          => 'DESC',
+    ];
+    if ($filter === 'new') {
+        $args['meta_query'] = [
+            'relation' => 'OR',
+            ['key' => '_pccc_status', 'value' => 'new'],
+            ['key' => '_pccc_status', 'compare' => 'NOT EXISTS'],
+        ];
+    } elseif ($filter !== '') {
+        $args['meta_query'] = [['key' => '_pccc_status', 'value' => $filter]];
+    }
+    $posts = get_posts($args);
+    $rows  = [];
+    foreach ($posts as $p) {
+        $name = explode(' — ', $p->post_title, 2)[0];
+        $rows[] = [
+            'id'         => $p->ID,
+            'date'       => get_the_date('Y-m-d H:i', $p),
+            'status'     => get_post_meta($p->ID, '_pccc_status', true),
+            'name'       => $name,
+            'phone'      => (string) get_post_meta($p->ID, '_pccc_phone', true),
+            'need'       => (string) get_post_meta($p->ID, '_pccc_need', true),
+            'note'       => (string) get_post_meta($p->ID, '_pccc_note', true),
+            'source_url' => (string) get_post_meta($p->ID, '_pccc_source_url', true),
+        ];
+    }
+    $filename = 'pccc24-bao-gia-' . wp_date('Y-m-d') . '.csv';
+    nocache_headers();
+    header('Content-Type: text/csv; charset=UTF-8');
+    header('Content-Disposition: attachment; filename="' . $filename . '"');
+    header('X-Content-Type-Options: nosniff');
+    echo pccc24_format_quote_csv($rows);
+    exit;
+});
 
 /* ---------- Cài đặt chung (bảng settings cũ) ---------- */
 
