@@ -1,7 +1,11 @@
 // PCCC24 iOS Handoff + rossark-motion-skill living illustration & interface motion engine.
 (function () {
   var CFG = window.PCCC24_CONFIG || {};
-  var esc = function (s) { var d = document.createElement('div'); d.textContent = s == null ? '' : s; return d.innerHTML; };
+  var esc = function (s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  };
 
   // =========================================================================
   // 1. ROSSARK-MOTION-SKILL ENGINE (Web / SVG / Vanilla JS)
@@ -401,7 +405,8 @@
           '<p class="product-price">' + (p.price > 0 ? Number(p.price).toLocaleString('vi-VN') + 'đ' : 'Giá: liên hệ') + '</p>' +
           (specs ? '<table class="specs">' + specs + '</table>' : '') +
           '<div class="actions"><a class="btn btn-line" href="' + esc(p.url) + '">Xem chi tiết</a>' +
-          (tel ? '<a class="btn btn-call" href="' + tel.getAttribute('href') + '">Gọi báo giá</a>' : '') + '</div></div>';
+          '<button type="button" class="btn btn-line" data-quote-open data-quote-product="' + esc(p.name) + '">Yêu cầu báo giá</button>' +
+          (tel ? '<a class="btn btn-call" href="' + esc(tel.getAttribute('href')) + '">Gọi báo giá</a>' : '') + '</div></div>';
       })
       .catch(function () { box.innerHTML = '<p>Không tải được sản phẩm. Thử mở trang chi tiết hoặc gọi để được báo giá.</p>'; });
   }

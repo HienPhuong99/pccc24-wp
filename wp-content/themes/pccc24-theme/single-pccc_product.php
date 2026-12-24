@@ -8,7 +8,9 @@ the_post();
 
 $id     = get_the_ID();
 $price  = (int) get_post_meta($id, '_pccc_price', true);
-$specs  = (array) get_post_meta($id, '_pccc_specs', true);
+$specs  = function_exists('pccc24_normalize_specs')
+    ? pccc24_normalize_specs(get_post_meta($id, '_pccc_specs', true))
+    : array_filter((array) get_post_meta($id, '_pccc_specs', true), 'is_array');
 $pids   = array_map('intval', (array) get_post_meta($id, '_pccc_policy_ids', true));
 $policies = $pids ? get_posts([
     'post_type' => 'pccc_policy', 'numberposts' => -1, 'orderby' => 'menu_order', 'order' => 'ASC',

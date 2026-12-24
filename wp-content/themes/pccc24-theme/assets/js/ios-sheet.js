@@ -7,12 +7,21 @@
   var noteEl = document.getElementById('quote-note');
   var CURVE  = 'cubic-bezier(0.32, 0.72, 0, 1)';
 
-  function openSheet() {
+  function openSheet(trigger) {
     sheet.style.transition = '';
     sheet.style.transform  = '';
-    if (noteEl && !noteEl.value) {
-      var prodH1 = document.querySelector('.product-detail h1');
-      if (prodH1) noteEl.value = prodH1.textContent.trim();
+    var qv = document.getElementById('quickview');
+    var picked = trigger && trigger.getAttribute ? trigger.getAttribute('data-quote-product') : '';
+    if (picked && qv && qv.open) qv.close();
+    if (noteEl) {
+      var curNote = noteEl.value.trim();
+      if (picked) {
+        if (!curNote) noteEl.value = picked;
+        else if (curNote.indexOf(picked) === -1) noteEl.value = curNote + ' — ' + picked;
+      } else if (!curNote) {
+        var prodH1 = document.querySelector('.product-detail h1');
+        if (prodH1) noteEl.value = prodH1.textContent.trim();
+      }
     }
     if (!sheet.open) sheet.showModal();
   }
@@ -22,7 +31,7 @@
     var trigger = e.target.closest('[data-quote-open]');
     if (!trigger) return;
     e.preventDefault();
-    openSheet();
+    openSheet(trigger);
   });
 
   // Kéo thanh handle theo chuẩn iOS (Pointer Events: hỗ trợ cả cảm ứng và chuột)
