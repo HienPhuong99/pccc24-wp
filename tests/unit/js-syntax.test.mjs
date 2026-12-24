@@ -37,8 +37,21 @@ for (const f of walk(themeDir)) {
   assert.ok(!forbidden.test(content), `Phát hiện từ khoá cấm E2E trong ${rel}`);
 }
 
-// 4. header.php encode JSON-LD với JSON_HEX_TAG
+// 4. header.php encode JSON-LD với JSON_HEX_TAG & guard is_home() khỏi trang ảo pccc_view
 const header = fs.readFileSync(path.join(themeDir, 'header.php'), 'utf8');
 assert.ok(header.includes('JSON_HEX_TAG'), 'header.php phải dùng JSON_HEX_TAG khi xuất JSON-LD');
+assert.ok(header.includes('!$cur_view && !is_tax()'), 'header.php phải guard is_home() khỏi các trang ảo pccc_view');
+
+// 5. site.js esc() phải thoát dấu " và ' (chống attribute breakout XSS)
+const siteJs = fs.readFileSync(path.join(themeDir, 'assets', 'js', 'site.js'), 'utf8');
+assert.match(siteJs, /\[&<>"'\]/, 'site.js esc() phải thoát đủ & < > " \'');
+
+// 6. ios-sheet.js nối thêm tên sản phẩm thay vì ghi đè ghi chú đã gõ
+const sheetJs = fs.readFileSync(path.join(themeDir, 'assets', 'js', 'ios-sheet.js'), 'utf8');
+assert.ok(sheetJs.includes("curNote + ' — ' + picked"), 'ios-sheet.js phải nối thêm tên sản phẩm khi đã có ghi chú');
+
+// 7. pccc24-core.php kiểm tra quyền đọc bài private trước khi xuất CSV
+const corePhp = fs.readFileSync(path.join(root, 'wp-content', 'plugins', 'pccc24-core', 'pccc24-core.php'), 'utf8');
+assert.ok(corePhp.includes("current_user_can('read_private_posts')") && corePhp.includes("current_user_can('edit_others_posts')"), 'pccc24_export_quotes phải siết quyền read_private_posts & edit_others_posts');
 
 console.log('js-syntax.test.mjs OK');

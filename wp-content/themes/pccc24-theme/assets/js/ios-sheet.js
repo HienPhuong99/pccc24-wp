@@ -14,9 +14,11 @@
     var picked = trigger && trigger.getAttribute ? trigger.getAttribute('data-quote-product') : '';
     if (picked && qv && qv.open) qv.close();
     if (noteEl) {
+      var curNote = noteEl.value.trim();
       if (picked) {
-        noteEl.value = picked;
-      } else if (!noteEl.value) {
+        if (!curNote) noteEl.value = picked;
+        else if (curNote.indexOf(picked) === -1) noteEl.value = curNote + ' — ' + picked;
+      } else if (!curNote) {
         var prodH1 = document.querySelector('.product-detail h1');
         if (prodH1) noteEl.value = prodH1.textContent.trim();
       }

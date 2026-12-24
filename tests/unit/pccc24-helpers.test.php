@@ -58,7 +58,7 @@ t_eq(pccc24_safe_http_url('http://localhost:8080/contacts'), 'http://localhost:8
 t_eq(pccc24_safe_http_url('javascript:alert(1)'), '', 'javascript scheme rejected');
 t_eq(pccc24_safe_http_url('data:text/html,<script>alert(1)</script>'), '', 'data scheme rejected');
 t_eq(pccc24_safe_http_url('ftp://example.com/a'), '', 'ftp scheme rejected');
-t_eq(pccc24_safe_http_url("https://example.com/a\r\nBcc:evil"), 'https://example.com/aBcc:evil', 'CRLF stripped from URL');
+t_eq(pccc24_safe_http_url("https://example.com/a\r\nBcc:evil"), '', 'CRLF URL rejected outright');
 t_eq(pccc24_strip_header_breaks("Nguyen Van A\r\nBcc: evil@x.com"), 'Nguyen Van A Bcc: evil@x.com', 'CRLF replaced in headers');
 
 // 5. sanitize_quote_payload
@@ -87,9 +87,13 @@ t_eq($okVn['data']['status'], 'new', 'initial quote status is new');
 $okPlus84 = pccc24_sanitize_quote_payload([
     'name'       => 'Chị Lan',
     'phone'      => '+84901234567',
+    'need'       => 'Binh <5kg',
+    'note'       => 'gia <5tr, can 10 binh',
     'source_url' => 'https://example.local/san-pham/binh-abc/1',
 ]);
 t_eq($okPlus84['ok'], true, '+84 phone accepted');
+t_eq($okPlus84['data']['need'], 'Binh <5kg', 'comparison < preserved in need');
+t_eq($okPlus84['data']['note'], 'gia <5tr, can 10 binh', 'comparison < preserved in note');
 t_eq($okPlus84['data']['source_url'], 'https://example.local/san-pham/binh-abc/1', 'safe source_url preserved');
 
 // 6. CSV formula injection defense
@@ -97,6 +101,8 @@ t_eq(pccc24_csv_cell('=CMD|"/c calc"!A0'), '"\'=CMD|""/c calc""!A0"', 'formula =
 t_eq(pccc24_csv_cell('+123'), '"\'+123"', 'formula + prefixed');
 t_eq(pccc24_csv_cell(' -123'), '"\' -123"', 'leading whitespace formula - prefixed');
 t_eq(pccc24_csv_cell('@SUM(1,2)'), '"\'@SUM(1,2)"', 'formula @ prefixed');
+t_eq(pccc24_csv_cell("\tfoo"), "\"'\tfoo\"", 'leading tab neutralized');
+t_eq(pccc24_csv_cell("\rbar"), "\"'\rbar\"", 'leading CR neutralized');
 $csv = pccc24_format_quote_csv([[
     'id' => 7, 'date' => '2026-12-24 10:00', 'status' => 'quoted',
     'name' => '=HYPERLINK("http://evil","x")', 'phone' => '0982765114',

@@ -526,18 +526,21 @@ add_action('admin_notices', function () {
     $serv_count = (int) (wp_count_posts('pccc_service')->publish ?? 0);
     $quote_obj  = wp_count_posts('pccc_quote');
     $quote_cnt  = (int) (($quote_obj->private ?? 0) + ($quote_obj->publish ?? 0));
-    $new_quote_ids = get_posts([
-        'post_type'      => 'pccc_quote',
-        'post_status'    => ['private', 'publish'],
-        'posts_per_page' => -1,
-        'fields'         => 'ids',
-        'meta_query'     => [
-            'relation' => 'OR',
-            ['key' => '_pccc_status', 'value' => 'new'],
-            ['key' => '_pccc_status', 'compare' => 'NOT EXISTS'],
-        ],
-    ]);
-    $new_quote_cnt = is_array($new_quote_ids) ? count($new_quote_ids) : 0;
+    $new_quote_cnt = 0;
+    if (current_user_can('read_private_posts') && current_user_can('edit_others_posts')) {
+        $new_quote_ids = get_posts([
+            'post_type'      => 'pccc_quote',
+            'post_status'    => ['private', 'publish'],
+            'posts_per_page' => -1,
+            'fields'         => 'ids',
+            'meta_query'     => [
+                'relation' => 'OR',
+                ['key' => '_pccc_status', 'value' => 'new'],
+                ['key' => '_pccc_status', 'compare' => 'NOT EXISTS'],
+            ],
+        ]);
+        $new_quote_cnt = is_array($new_quote_ids) ? count($new_quote_ids) : 0;
+    }
     ?>
     <div class="v18-bento-wrap">
         <div class="v18-hero-card" data-v18-motion>

@@ -12,11 +12,13 @@ $og_image     = pccc24_get_setting('logo_seo', false);
 $og_type      = 'website';
 $canonical    = $og_url;
 $meta_robots     = 'index, follow';
+$cur_view        = get_query_var('pccc_view');
+$is_real_front   = (is_front_page() || is_home()) && !$cur_view && !is_tax();
 $json_ld_post    = null;
 $json_ld_extra   = [];
 $json_ld_flags   = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP;
 
-if (is_front_page() || is_home()) {
+if ($is_real_front) {
     $canonical = home_url('/');
     $og_url    = $canonical;
 } elseif (is_tax('pccc_product_cat')) {
@@ -132,7 +134,7 @@ $cur_view = get_query_var('pccc_view');
     <?php endif; ?>
 
     <?php
-    if (function_exists('pccc24_build_local_business_json_ld') && (is_front_page() || is_home() || $cur_view === 'contacts')) {
+    if (function_exists('pccc24_build_local_business_json_ld') && ($is_real_front || $cur_view === 'contacts')) {
         $json_ld_extra[] = pccc24_build_local_business_json_ld([
             'name'      => pccc24_get_setting('company', false),
             'url'       => home_url('/'),

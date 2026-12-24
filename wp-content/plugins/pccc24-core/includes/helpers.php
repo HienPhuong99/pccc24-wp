@@ -3,6 +3,10 @@
  * Các hàm thuần (không phụ thuộc WordPress global) cho PCCC24 Core & unit test CLI.
  */
 
+if (!defined('ABSPATH') && PHP_SAPI !== 'cli') {
+    exit;
+}
+
 if (!function_exists('pccc24_quote_statuses')) {
     function pccc24_quote_statuses(): array
     {
@@ -62,10 +66,22 @@ if (!function_exists('pccc24_strip_header_breaks')) {
     }
 }
 
+if (!function_exists('pccc24_strip_html_tags')) {
+    function pccc24_strip_html_tags(string $s): string
+    {
+        // Gỡ thẻ HTML thật nhưng giữ lại dấu so sánh như "gia <5tr, can 10 binh"
+        $noCtrl = (string) preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', '', $s);
+        return (string) preg_replace('/<\/?[a-zA-Z][^>]*>/', '', $noCtrl);
+    }
+}
+
 if (!function_exists('pccc24_safe_http_url')) {
     function pccc24_safe_http_url(string $url): string
     {
-        $u = trim((string) preg_replace('/[\r\n]+/', '', $url));
+        if (preg_match('/[\r\n\0]/', $url)) {
+            return '';
+        }
+        $u = trim($url);
         if ($u === '' || !filter_var($u, FILTER_VALIDATE_URL)) {
             return '';
         }
@@ -94,13 +110,13 @@ if (!function_exists('pccc24_sanitize_quote_payload')) {
             ];
         }
 
-        $name  = mb_substr(pccc24_strip_header_breaks(strip_tags((string) ($input['name'] ?? ''))), 0, 100, 'UTF-8');
+        $name  = mb_substr(pccc24_strip_header_breaks(pccc24_strip_html_tags((string) ($input['name'] ?? ''))), 0, 100, 'UTF-8');
         $phone = (string) preg_replace('/[^0-9+]/', '', (string) ($input['phone'] ?? ''));
-        $need  = mb_substr(pccc24_strip_header_breaks(strip_tags((string) ($input['need'] ?? ''))), 0, 100, 'UTF-8');
+        $need  = mb_substr(pccc24_strip_header_breaks(pccc24_strip_html_tags((string) ($input['need'] ?? ''))), 0, 100, 'UTF-8');
         if ($need === '') {
             $need = 'Bình chữa cháy';
         }
-        $note       = mb_substr(trim(strip_tags((string) ($input['note'] ?? ''))), 0, 1000, 'UTF-8');
+        $note       = mb_substr(trim(pccc24_strip_html_tags((string) ($input['note'] ?? ''))), 0, 1000, 'UTF-8');
         $source_url = pccc24_safe_http_url((string) ($input['source_url'] ?? ''));
 
         if ($name === '' || !preg_match('/^(0|\+84)\d{8,10}$/', $phone)) {
@@ -131,7 +147,7 @@ if (!function_exists('pccc24_csv_cell')) {
     {
         $v = str_replace("\0", '', $value);
         // Chống CSV formula injection khi mở bằng Excel / Google Sheets.
-        if (preg_match('/^\s*[=+\-@\t\r]/', $v)) {
+        if (preg_match('/^(?:[\t\r\n]|[\s]*[=+\-@])/', $v)) {
             $v = "'" . $v;
         }
         return '"' . str_replace('"', '""', $v) . '"';
@@ -249,7 +265,7 @@ if (!function_exists('pccc24_build_product_json_ld')) {
         $url   = pccc24_safe_http_url((string) ($data['url'] ?? ''));
         $image = pccc24_safe_http_url((string) ($data['image'] ?? ''));
         $price = pccc24_sanitize_price($data['price'] ?? 0);
-        $desc  = trim(strip_tags((string) ($data['description'] ?? '')));
+        $desc  = trim(pccc24_strip_html_tags((string) ($data['description'] ?? '')));
 
         $ld = [
             '@context' => 'https://schema.org',
@@ -320,7 +336,7 @@ if (!function_exists('pccc24_build_local_business_json_ld')) {
         if (!empty($data['address'])) {
             $ld['address'] = [
                 '@type'          => 'PostalAddress',
-                'streetAddress'  => trim(strip_tags((string) $data['address'])),
+                'streetAddress'  => trim(pccc24_strip_html_tags((string) $data['address'])),
                 'addressCountry' => 'VN',
             ];
         }

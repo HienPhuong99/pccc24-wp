@@ -416,11 +416,13 @@ add_action('restrict_manage_posts', function ($post_type) {
         printf('<option value="%s"%s>%s</option>', esc_attr($sk), selected($cur_st, $sk, false), esc_html($sl));
     }
     echo '</select> ';
-    $export_url = wp_nonce_url(
-        admin_url('admin-post.php?action=pccc24_export_quotes' . ($cur_st !== '' ? '&status=' . rawurlencode($cur_st) : '')),
-        'pccc24_export_quotes'
-    );
-    printf('<a class="button" href="%s">Xuất CSV</a>', esc_url($export_url));
+    if (current_user_can('read_private_posts') && current_user_can('edit_others_posts')) {
+        $export_url = wp_nonce_url(
+            admin_url('admin-post.php?action=pccc24_export_quotes' . ($cur_st !== '' ? '&status=' . rawurlencode($cur_st) : '')),
+            'pccc24_export_quotes'
+        );
+        printf('<a class="button" href="%s">Xuất CSV</a>', esc_url($export_url));
+    }
 });
 
 add_action('pre_get_posts', function ($wq) {
@@ -445,7 +447,7 @@ add_action('pre_get_posts', function ($wq) {
 });
 
 add_action('admin_post_pccc24_export_quotes', function () {
-    if (!current_user_can('edit_posts')) {
+    if (!current_user_can('read_private_posts') || !current_user_can('edit_others_posts')) {
         wp_die('Bạn không có quyền xuất dữ liệu.', 'Từ chối truy cập', ['response' => 403]);
     }
     check_admin_referer('pccc24_export_quotes');

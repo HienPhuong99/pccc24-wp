@@ -1,7 +1,11 @@
 // PCCC24 iOS Handoff + rossark-motion-skill living illustration & interface motion engine.
 (function () {
   var CFG = window.PCCC24_CONFIG || {};
-  var esc = function (s) { var d = document.createElement('div'); d.textContent = s == null ? '' : s; return d.innerHTML; };
+  var esc = function (s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  };
 
   // =========================================================================
   // 1. ROSSARK-MOTION-SKILL ENGINE (Web / SVG / Vanilla JS)
